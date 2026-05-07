@@ -1,0 +1,507 @@
+import React, { useState, useEffect, useMemo } from 'react';
+import { initializeApp, getApps } from 'firebase/app';
+import { 
+  getFirestore, 
+  collection, 
+  doc, 
+  setDoc, 
+  onSnapshot, 
+  query
+} from 'firebase/firestore';
+import { 
+  getAuth, 
+  signInAnonymously, 
+  onAuthStateChanged,
+  signInWithCustomToken 
+} from 'firebase/auth';
+import { 
+  Trophy, 
+  User, 
+  Award, 
+  CheckCircle2, 
+  ShieldCheck, 
+  BarChart3,
+  Home,
+  RefreshCw,
+  Lock,
+  X,
+  AlertCircle
+} from 'lucide-react';
+
+// --- Firebase Initialization with Safety Check ---
+let app, auth, db;
+let firebaseError = null;
+
+try {
+  const firebaseConfigStr = typeof __firebase_config !== 'undefined' ? __firebase_config : null;
+  if (firebaseConfigStr) {
+    const firebaseConfig = JSON.parse(firebaseConfigStr);
+    if (getApps().length === 0) {
+      app = initializeApp(firebaseConfig);
+    } else {
+      app = getApps()[0];
+    }
+    auth = getAuth(app);
+    db = getFirestore(app);
+  } else {
+    firebaseError = "Firebase configuration is missing.";
+  }
+} catch (e) {
+  console.error("Firebase Init Error:", e);
+  firebaseError = e.message;
+}
+
+const appId = typeof __app_id !== 'undefined' ? __app_id : 'jump-rope-master-3rd';
+const TEACHER_PASSCODE = "1234";
+
+const LEVELS = [
+  { id: 10, title: '10급 (씨앗)', requirement: '양발 모아 뛰기 50회', color: 'bg-green-100', icon: '🌱' },
+  { id: 9, title: '9급 (새싹)', requirement: '양발 모아 뛰기 100회', color: 'bg-green-200', icon: '🌿' },
+  { id: 8, title: '8급 (잎새)', requirement: '번갈아 뛰기 50회', color: 'bg-lime-100', icon: '🍃' },
+  { id: 7, title: '7급 (꽃봉오리)', requirement: '번갈아 뛰기 100회', color: 'bg-yellow-100', icon: '🌷' },
+  { id: 6, title: '6급 (꽃피우기)', requirement: '뒤로 뛰기 20회', color: 'bg-pink-100', icon: '🌸' },
+  { id: 5, title: '5급 (열매)', requirement: '뒤로 뛰기 40회', color: 'bg-orange-100', icon: '🍎' },
+  { id: 4, title: '4급 (나무)', requirement: '가위바위보 뛰기 30회', color: 'bg-amber-100', icon: '🌳' },
+  { id: 3, title: '3급 (숲)', requirement: '2중 뛰기(쌩쌩이) 5회', color: 'bg-blue-100', icon: '🌲' },
+  { id: 2, title: '2급 (구름)', requirement: '2중 뛰기(쌩쌩이) 15회', color: 'bg-sky-100', icon: '☁️' },
+  { id: 1, title: '1급 (태양)', requirement: '2중 뛰기(쌩쌩이) 30회', color: 'bg-red-100', icon: '☀️' },
+];
+
+const STAMP_CHARACTERS = ['🐶', '🐱', '🐰', '🦊', '🐻', '🐼', '🦁', '🐯', '🐸', '🐨'];
+
+/**
+ * Error Display Component
+ */
+function ErrorView({ message }) {
+  return (
+    <div className="min-h-screen flex items-center justify-center bg-red-50 p-6">
+      <div className="bg-white p-8 rounded-3xl shadow-xl max-w-md text-center border-4 border-red-100">
+        <AlertCircle className="w-16 h-16 text-red-500 mx-auto mb-4" />
+        <h2 className="text-2xl font-bold text-gray-800 mb-2">문제가 발생했습니다</h2>
+        <p className="text-gray-600 mb-6">{message || "앱을 초기화하는 중 오류가 발생했습니다."}</p>
+        <button 
+          onClick={() => window.location.reload()}
+          className="bg-red-500 text-white px-6 py-3 rounded-2xl font-bold hover:bg-red-600 transition-all"
+        >
+          새로고침 하기
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function LoginView({ studentName, setStudentName, onLogin, onOpenPasscodeModal }) {
+  return (
+    <div className="min-h-screen flex flex-col items-center justify-center bg-gradient-to-b from-yellow-50 to-orange-100 p-6 select-none">
+      <div className="bg-white p-8 rounded-[2.5rem] shadow-2xl w-full max-w-md text-center border-4 border-yellow-200">
+        <div className="text-7xl mb-4 animate-bounce-slow">🤸‍♂️</div>
+        <h1 className="text-3xl font-black text-orange-600 mb-2 tracking-tight">줄넘기 마스터</h1>
+        <p className="text-gray-500 mb-10 font-medium">아침 활동 10분의 기적!</p>
+        
+        <div className="space-y-5">
+          <div className="relative">
+            <User className="absolute left-4 top-4 text-orange-300 w-6 h-6" />
+            <input 
+              type="text" 
+              placeholder="자신의 이름을 입력하세요"
+              className="w-full pl-12 pr-4 py-4 rounded-2xl border-2 border-orange-100 focus:border-orange-400 focus:ring-4 focus:ring-orange-50 outline-none transition-all text-lg font-bold text-gray-700"
+              value={studentName}
+              onChange={(e) => setStudentName(e.target.value)}
+            />
+          </div>
+          
+          <button 
+            onClick={() => onLogin('student')}
+            className="w-full bg-orange-500 hover:bg-orange-600 text-white font-bold py-5 rounded-2xl shadow-lg shadow-orange-200 transform active:scale-95 transition-all flex items-center justify-center gap-3 text-xl"
+          >
+            <Trophy className="w-6 h-6" />
+            내 급수표 보기
+          </button>
+
+          <button 
+            onClick={onOpenPasscodeModal}
+            className="w-full bg-white border-2 border-blue-200 text-blue-400 hover:bg-blue-50 font-bold py-3 rounded-2xl transition-all flex items-center justify-center gap-2 text-sm"
+          >
+            <Lock className="w-4 h-4" />
+            선생님 전용 관리함
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function PasscodeModal({ isOpen, onClose, onConfirm }) {
+  const [passcode, setPasscode] = useState('');
+  const [error, setError] = useState(false);
+
+  if (!isOpen) return null;
+
+  const handleSubmit = (e) => {
+    e.preventDefault();
+    if (passcode === TEACHER_PASSCODE) {
+      onConfirm();
+      setPasscode('');
+      setError(false);
+    } else {
+      setError(true);
+      setPasscode('');
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-6 bg-black/50 backdrop-blur-sm">
+      <div className="bg-white rounded-[2.5rem] p-8 w-full max-w-sm shadow-2xl relative animate-pop">
+        <button onClick={onClose} className="absolute top-6 right-6 text-gray-400 hover:text-gray-600">
+          <X className="w-6 h-6" />
+        </button>
+        
+        <div className="flex flex-col items-center text-center">
+          <div className="w-16 h-16 bg-blue-100 rounded-2xl flex items-center justify-center mb-4">
+            <Lock className="text-blue-600 w-8 h-8" />
+          </div>
+          <h2 className="text-2xl font-black text-gray-800 mb-2">선생님 확인</h2>
+          <p className="text-gray-500 text-sm mb-6">전체 현황을 보려면 암호를 입력하세요.</p>
+          
+          <form onSubmit={handleSubmit} className="w-full space-y-4">
+            <input 
+              type="password"
+              autoFocus
+              placeholder="암호 4자리"
+              className={`w-full text-center py-4 rounded-2xl border-2 outline-none transition-all text-2xl font-bold tracking-[0.5em] ${
+                error ? 'border-red-400 bg-red-50 shake' : 'border-blue-100 focus:border-blue-500'
+              }`}
+              value={passcode}
+              onChange={(e) => {
+                setError(false);
+                setPasscode(e.target.value);
+              }}
+            />
+            {error && <p className="text-red-500 text-xs font-bold">암호가 틀렸습니다!</p>}
+            <button 
+              type="submit"
+              className="w-full bg-blue-600 text-white font-bold py-4 rounded-2xl hover:bg-blue-700 transition-all shadow-lg"
+            >
+              확인하기
+            </button>
+          </form>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function StudentView({ studentName, myProgress, onToggleStamp, onGoHome }) {
+  const completedCount = useMemo(() => Object.values(myProgress).filter(Boolean).length, [myProgress]);
+  const progressPercent = Math.round((completedCount / LEVELS.length) * 100);
+
+  return (
+    <div className="min-h-screen bg-orange-50 pb-24 select-none touch-pan-y">
+      <header className="bg-white px-6 pt-8 pb-10 rounded-b-[3.5rem] shadow-xl border-b-4 border-orange-200 sticky top-0 z-20">
+        <div className="flex justify-between items-start mb-6">
+          <div>
+            <h2 className="text-2xl font-black text-gray-800 leading-tight text-ellipsis overflow-hidden max-w-[200px]">
+              안녕, <span className="text-orange-500 underline decoration-orange-200 underline-offset-4">{studentName}</span>!
+            </h2>
+            <p className="text-gray-500 font-medium mt-1">오늘의 목표를 달성해봐요!</p>
+          </div>
+          <button onClick={onGoHome} className="p-3 bg-gray-100 rounded-2xl hover:bg-gray-200 transition-colors shadow-sm flex-shrink-0">
+            <Home className="text-gray-600 w-6 h-6" />
+          </button>
+        </div>
+        
+        <div className="bg-gradient-to-r from-orange-100 to-yellow-100 rounded-[2rem] p-5 flex items-center gap-5 border border-white">
+          <div className="bg-white p-4 rounded-2xl shadow-md flex-shrink-0">
+            <Award className="w-10 h-10 text-orange-500" />
+          </div>
+          <div className="flex-1">
+            <div className="flex justify-between text-sm font-black text-orange-800 mb-2">
+              <span>나의 성장 에너지</span>
+              <span>{progressPercent}%</span>
+            </div>
+            <div className="w-full bg-white/60 h-4 rounded-full overflow-hidden p-1">
+              <div 
+                className="bg-orange-500 h-full rounded-full transition-all duration-700 ease-out shadow-sm" 
+                style={{ width: `${progressPercent}%` }}
+              ></div>
+            </div>
+          </div>
+        </div>
+      </header>
+
+      <div className="p-6 space-y-5 mt-2">
+        {LEVELS.map((level) => (
+          <div 
+            key={level.id}
+            className={`group flex items-center gap-4 p-5 rounded-[2rem] border-2 transition-all active:scale-95 bg-white ${
+              myProgress[level.id] 
+                ? 'border-green-400 shadow-lg translate-y-[-2px]' 
+                : 'border-white shadow-sm'
+            }`}
+            onClick={() => onToggleStamp(level.id)}
+          >
+            <div className={`w-16 h-16 rounded-[1.2rem] flex items-center justify-center text-3xl shadow-inner flex-shrink-0 ${level.color}`}>
+              {level.icon}
+            </div>
+            <div className="flex-1 min-w-0">
+              <h3 className="font-black text-gray-800 text-lg truncate">{level.title}</h3>
+              <p className="text-sm font-medium text-gray-500 leading-snug mt-0.5">{level.requirement}</p>
+            </div>
+            <div className="flex-shrink-0">
+              {myProgress[level.id] ? (
+                <div className="flex flex-col items-center">
+                  <div className="w-14 h-14 bg-green-500 rounded-full flex items-center justify-center text-white shadow-xl animate-pop">
+                    <span className="text-3xl">{STAMP_CHARACTERS[level.id % STAMP_CHARACTERS.length]}</span>
+                  </div>
+                </div>
+              ) : (
+                <div className="w-14 h-14 rounded-full border-4 border-dashed border-gray-200 flex items-center justify-center text-gray-200">
+                  <CheckCircle2 className="w-8 h-8" />
+                </div>
+              )}
+            </div>
+          </div>
+        ))}
+      </div>
+
+      <div className="fixed bottom-6 left-6 right-6 z-30">
+        <div className="bg-gray-900/90 backdrop-blur-md text-white rounded-3xl p-5 shadow-2xl flex items-center justify-center gap-3">
+          <span className="text-lg animate-pulse">✨</span>
+          <p className="text-sm font-bold">전부 완료하면 줄넘기 왕이 될 수 있어요!</p>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function TeacherView({ allStudents, onGoHome }) {
+  const stats = useMemo(() => {
+    if (allStudents.length === 0) return { avg: 0, participants: 0, masters: 0 };
+    const totalLevels = allStudents.length * LEVELS.length;
+    const completedLevels = allStudents.reduce((acc, s) => acc + Object.values(s.levels || {}).filter(Boolean).length, 0);
+    const masters = allStudents.filter(s => Object.values(s.levels || {}).filter(Boolean).length === LEVELS.length).length;
+    return {
+      avg: Math.round((completedLevels / totalLevels) * 100),
+      participants: allStudents.length,
+      masters: masters
+    };
+  }, [allStudents]);
+
+  return (
+    <div className="min-h-screen bg-blue-50 p-4 md:p-8">
+      <div className="max-w-5xl mx-auto">
+        <header className="flex flex-col md:flex-row justify-between items-center mb-8 gap-4">
+          <div className="text-center md:text-left">
+            <h1 className="text-3xl font-black text-blue-900 flex items-center justify-center md:justify-start gap-3">
+              <BarChart3 className="w-8 h-8" />
+              학급 줄넘기 현황판
+            </h1>
+            <p className="text-blue-600 font-medium">우리 반 아이들의 성장 데이터를 확인하세요.</p>
+          </div>
+          <div className="flex gap-2">
+              <button 
+                onClick={onGoHome}
+                className="bg-white text-blue-600 px-6 py-3 rounded-2xl font-black border-2 border-blue-100 shadow-sm hover:shadow-md transition-all"
+              >
+                홈으로 돌아가기
+              </button>
+          </div>
+        </header>
+
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
+           <div className="bg-white p-6 rounded-[2.5rem] border-2 border-blue-100 shadow-sm flex flex-col items-center justify-center">
+             <h3 className="font-bold text-gray-500 mb-1">전체 평균 달성률</h3>
+             <div className="text-5xl font-black text-blue-600">{stats.avg}%</div>
+           </div>
+           <div className="bg-white p-6 rounded-[2.5rem] border-2 border-blue-100 shadow-sm flex flex-col items-center justify-center">
+             <h3 className="font-bold text-gray-500 mb-1">참여 학생</h3>
+             <div className="text-5xl font-black text-green-500">{stats.participants}명</div>
+           </div>
+           <div className="bg-white p-6 rounded-[2.5rem] border-2 border-blue-100 shadow-sm flex flex-col items-center justify-center">
+             <h3 className="font-bold text-gray-500 mb-1">최고 등급 달성</h3>
+             <div className="text-5xl font-black text-orange-500">{stats.masters}명</div>
+           </div>
+        </div>
+
+        <div className="bg-white rounded-[2.5rem] shadow-xl overflow-hidden border-2 border-blue-50">
+          <div className="overflow-x-auto">
+            <table className="w-full text-left">
+              <thead className="bg-blue-600 text-white">
+                <tr>
+                  <th className="px-8 py-5 font-black">이름</th>
+                  <th className="px-8 py-5 font-black text-center">진행도</th>
+                  <th className="px-8 py-5 font-black">상태</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-blue-50">
+                {allStudents.length === 0 ? (
+                  <tr>
+                    <td colSpan="3" className="px-8 py-20 text-center text-gray-400">등록된 학생이 없습니다.</td>
+                  </tr>
+                ) : (
+                  [...allStudents].sort((a, b) => a.name.localeCompare(b.name)).map(student => {
+                    const count = Object.values(student.levels || {}).filter(Boolean).length;
+                    return (
+                      <tr key={student.id} className="hover:bg-blue-50/50">
+                        <td className="px-8 py-6 font-bold text-gray-700">{student.name}</td>
+                        <td className="px-8 py-6">
+                           <div className="w-full bg-gray-100 h-2 rounded-full overflow-hidden">
+                              <div className="bg-blue-500 h-full" style={{ width: `${(count/LEVELS.length)*100}%` }}></div>
+                           </div>
+                        </td>
+                        <td className="px-8 py-6">
+                           <span className="text-sm font-bold text-blue-600">{count} / {LEVELS.length} 급 달성</span>
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export default function App() {
+  const [user, setUser] = useState(null);
+  const [view, setView] = useState('login'); 
+  const [studentName, setStudentName] = useState('');
+  const [myProgress, setMyProgress] = useState({});
+  const [allStudents, setAllStudents] = useState([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [isPasscodeOpen, setIsPasscodeOpen] = useState(false);
+  const [error, setError] = useState(firebaseError);
+
+  useEffect(() => {
+    if (error || !auth) {
+      setIsLoading(false);
+      return;
+    }
+
+    const initAuth = async () => {
+      try {
+        if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+          await signInWithCustomToken(auth, __initial_auth_token);
+        } else {
+          await signInAnonymously(auth);
+        }
+      } catch (err) {
+        console.error("Auth Error:", err);
+        setError("인증 과정에서 오류가 발생했습니다.");
+      }
+    };
+    
+    initAuth();
+    const unsubscribe = onAuthStateChanged(auth, (u) => {
+      setUser(u);
+      setIsLoading(false);
+    });
+    return () => unsubscribe();
+  }, []);
+
+  useEffect(() => {
+    if (!user || !db || view !== 'teacher') return;
+    const q = query(collection(db, 'artifacts', appId, 'public', 'data', 'studentRecords'));
+    const unsubscribe = onSnapshot(q, (snapshot) => {
+      setAllStudents(snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() })));
+    }, (err) => setError("데이터를 불러오지 못했습니다."));
+    return () => unsubscribe();
+  }, [user, view]);
+
+  useEffect(() => {
+    if (!user || !db || !studentName || view !== 'student') return;
+    const docRef = doc(db, 'artifacts', appId, 'public', 'data', 'studentRecords', studentName);
+    const unsubscribe = onSnapshot(docRef, (docSnap) => {
+      if (docSnap.exists()) setMyProgress(docSnap.data().levels || {});
+    });
+    return () => unsubscribe();
+  }, [user, studentName, view]);
+
+  const handleToggleStamp = async (levelId) => {
+    if (!user || !db || !studentName) return;
+    const docRef = doc(db, 'artifacts', appId, 'public', 'data', 'studentRecords', studentName);
+    const newProgress = { ...myProgress, [levelId]: !myProgress[levelId] };
+    try {
+      await setDoc(docRef, {
+        name: studentName,
+        levels: newProgress,
+        lastUpdated: new Date().toISOString(),
+        userId: user.uid
+      }, { merge: true });
+    } catch (err) { console.error(err); }
+  };
+
+  if (error) return <ErrorView message={error} />;
+  
+  if (isLoading) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-orange-50">
+        <div className="flex flex-col items-center gap-4">
+          <div className="animate-bounce text-6xl">👟</div>
+          <p className="font-bold text-orange-500 animate-pulse text-lg">성장 엔진 가동 중...</p>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="font-sans antialiased text-gray-900 overflow-x-hidden bg-slate-50">
+      <div className="max-w-screen-md mx-auto min-h-screen shadow-2xl bg-white relative">
+        {view === 'login' && (
+          <LoginView 
+            studentName={studentName} 
+            setStudentName={setStudentName} 
+            onLogin={(role) => setView(role)} 
+            onOpenPasscodeModal={() => setIsPasscodeOpen(true)}
+          />
+        )}
+        {view === 'student' && (
+          <StudentView 
+            studentName={studentName} 
+            myProgress={myProgress} 
+            onToggleStamp={handleToggleStamp} 
+            onGoHome={() => setView('login')} 
+          />
+        )}
+        {view === 'teacher' && (
+          <TeacherView 
+            allStudents={allStudents} 
+            onGoHome={() => setView('login')} 
+          />
+        )}
+        
+        <PasscodeModal 
+          isOpen={isPasscodeOpen}
+          onClose={() => setIsPasscodeOpen(false)}
+          onConfirm={() => {
+            setIsPasscodeOpen(false);
+            setView('teacher');
+          }}
+        />
+      </div>
+
+      <style>{`
+        @keyframes pop {
+          0% { transform: scale(0.5); opacity: 0; }
+          100% { transform: scale(1); opacity: 1; }
+        }
+        .animate-pop { animation: pop 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275); }
+        @keyframes shake {
+          0%, 100% { transform: translateX(0); }
+          25% { transform: translateX(-10px); }
+          75% { transform: translateX(10px); }
+        }
+        .shake { animation: shake 0.2s ease-in-out 0s 2; }
+        @keyframes bounce-slow {
+          0%, 100% { transform: translateY(0); }
+          50% { transform: translateY(-15px); }
+        }
+        .animate-bounce-slow { animation: bounce-slow 3s ease-in-out infinite; }
+        body { background-color: #f1f5f9; }
+      `}</style>
+    </div>
+  );
+}
